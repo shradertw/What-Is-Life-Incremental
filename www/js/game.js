@@ -1,7 +1,7 @@
 'use strict';
 // Game rules and simulation. No DOM access here, so it can run headless.
 
-const SAVE_KEY = 'wil.save.v1';
+const SAVE_KEY = 'wil.save.v2';
 let G = null;
 let RNG = Math.random;
 
@@ -12,11 +12,21 @@ const BRACKETS = [[0, 0], [12000, 0.10], [45000, 0.22], [120000, 0.35]];
 // ---------- setup ----------
 function blankStub() { return { gross: 0, tax: 0, rent: 0, bills: 0 }; }
 
-function newGame(traits, meta) {
+function rollTraits(primary) {
+  const P = PRIMARY.find(p => p.k === primary) || PRIMARY[0];
+  const t = {};
+  for (const a of TRAIT_AXES) t[a.k] = a.k === P.axis ? P.v : Math.floor(RNG() * 3) - 1;
+  return t;
+}
+function ageWord(age) { for (const [lim, w] of AGE_WORDS) if (age < lim) return w; return 'Old'; }
+
+function newGame(primary, meta) {
   meta = meta || {};
   G = {
-    v: 1,
-    traits: { ...traits },
+    v: 2,
+    primary,
+    prevPrimary: meta.prevPrimary || null,
+    traits: rollTraits(primary),
     prevTraits: meta.prevTraits || null,
     society: meta.society || { S: 50, taxTotal: 0, hints: {} },
     lives: meta.lives || [],
@@ -25,7 +35,7 @@ function newGame(traits, meta) {
     life: {
       stage: 'child', age: 8, day: 0, money: 0, t: 0,
       earnedStage: 0, earnedLife: 0, taxLife: 0, jobEarned: 0,
-      careerMult: 1,
+      careerMult: 1, jobCareer: 1,
       E: 100, H: 62, Hp: 100, C: 50, wear: 0,
       Csum: 0, Cdays: 0, Sstart: (meta.society || { S: 50 }).S,
       mess: 0, home: 'parents',
@@ -54,6 +64,8 @@ function priceMult() { return 1 + (G.society.S - 50) / 250; }
 function wageMult() { return 1 + (G.society.S - 50) / 200; }
 function happyMult() { return 0.6 + 0.7 * G.life.H / 100; }
 function incomeMult() { return G.life.careerMult * G.legacy * wageMult() * happyMult(); }
+// Wages stick close to the listing: experience, job history and a small mood swing.
+function jobMult() { return G.life.jobCareer * (1 + (G.legacy - 1) * 0.5) * wageMult() * (0.92 + 0.16 * G.life.H / 100); }
 
 function effSum(k) { let v = 0; for (const e of G.life.effects) if (e.k === k) v += e.v; return v; }
 function emax() {
@@ -108,9 +120,10 @@ function taxRate(annual) {
 function annualIncome() { return G.life.incF * 365; }
 
 function rent() { return HOMES[G.life.home].rent * priceMult(); }
+function livingCost() { return G.life.home === 'parents' ? 0 : LIVING_COST * priceMult(); }
 function monthlyBills() {
   const L = G.life;
-  let b = rent();
+  let b = rent() + livingCost();
   if (L.items.gym) b += ITEMS.gym.price * priceMult();
   return b;
 }
@@ -154,7 +167,7 @@ function payTax(tax, rate) {
   // Personal sting of taxes, softened by wealth.
   L.H = clamp(L.H - 6 * rate * Math.min(1, tax / 200) / (1 + W / 20000), 0, 100);
   // Hints that taxes are doing something.
-  const hints = [[400, 'New clinic opened nearby.'], [2500, 'Park got new benches.'], [8000, 'Bus line now stops on your street.'], [25000, 'Library open late now.'], [80000, 'Free community classes this season.']];
+  const hints = [[400, 'they finally opened that clinic over on Main'], [2500, 'new benches in the park, somebody planted flowers too'], [8000, 'the bus stops on our street now'], [25000, 'library\'s open late now, which is kind of great'], [80000, 'free classes at the community center this season']];
   for (const [n, t] of hints) if (soc.taxTotal >= n && !soc.hints[n]) { soc.hints[n] = 1; log(t, 'good'); }
 }
 
@@ -193,7 +206,7 @@ function freeEnergy() { return G.life.E - jobReserve(); }
 function actionCost(id) { const a = ACTIONS[id]; return (a.cost && a.cost[G.life.stage] || 0) * priceMult(); }
 function actionPay(id) {
   const L = G.life, a = ACTIONS[id];
-  if (id === 'extra') return L.job ? shiftPay(L.job.id) * 0.5 : 0;
+  if (id === 'extra') return L.job ? shiftPay(L.job.id) * 0.5 : 0;  // half shift
   const base = a.pay && a.pay[L.stage] || 0;
   if (!base) return 0;
   let b = 1;
@@ -225,7 +238,7 @@ function doAction(id, auto) {
   if (cost) spend(cost, 'bills');
   let got = 0;
   if (id === 'extra') {
-    got = earn(shiftPay(L.job.id) * 0.5, true);
+    got = earn(shiftPay(L.job.id) * 0.5, true);  // half shift, after hours
     L.H = clamp(L.H - 0.4, 0, 100);
   } else {
     const p = actionPay(id);
@@ -238,11 +251,11 @@ function doAction(id, auto) {
   L.counts[id] = (L.counts[id] || 0) + 1;
   if (id === 'allowance' && L.counts[id] >= 5 && !L.flags.allowance) {
     L.flags.allowance = true;
-    log('Allowance: $1/day.', 'good');
+    log('mom caved. $1 a day allowance', 'good');
   }
   // Doing something often enough turns it into a habit you can schedule.
   if (!a.manual && L.counts[id] >= 10 && !L.routines[id]) {
-    L.routines[id] = { f: 'off', p: 0 };
+    L.routines[id] = { f: 'w', p: 0 };
     unlockTab('routines');
   }
   return got;
@@ -300,7 +313,7 @@ function enroll(id) {
   const L = G.life;
   if (!classVisible(id)) return false;
   const key = 'class:' + id;
-  if (L.routines[key]) { L.routines[key].f = L.routines[key].f === 'off' ? 'w' : 'off'; return true; }
+  if (L.routines[key] && L.routines[key].f !== 'off') { delete L.routines[key]; return true; }
   L.routines[key] = { f: 'w', p: 0 };
   unlockTab('routines');
   return true;
@@ -342,16 +355,16 @@ function jobListed(id) {
 function shiftPay(id) {
   const L = G.life, j = JOBS[id];
   const n = L.shiftsBy[id] || 0;
-  const exp = 1 + 0.6 * (1 - Math.exp(-n / 40));
-  const base = j.illicit ? RNG() * 260 : j.wage * 8;
-  return base * exp * traitMod(j.tags).inc * incomeMult();
+  const exp = 1 + 0.4 * (1 - Math.exp(-n / 150));
+  const base = j.illicit ? RNG() * 220 : j.wage * 8;
+  return base * exp * traitMod(j.tags).inc * jobMult();
 }
 function carryover(P, P0, a) { return 1 + a * Math.log(1 + Math.max(0, P) / P0); }
 function jobChangePreview(id) {
   const L = G.life;
   if (!L.job) return { mult: 1, age: 0 };
   const down = JOBS[id].wage < JOBS[L.job.id].wage;
-  return { mult: carryover(L.jobEarned, 2000, down ? 0.05 : 0.1), age: 2, down };
+  return { mult: carryover(L.jobEarned, 6000, down ? 0.03 : 0.06), age: 2, down };
 }
 function applyJob(id) {
   const L = G.life;
@@ -359,7 +372,7 @@ function applyJob(id) {
   const pv = jobChangePreview(id);
   const t = effTraits();
   if (L.job) {
-    L.careerMult *= pv.mult;
+    L.jobCareer *= pv.mult;
     L.age += pv.age;
     L.H = clamp(L.H + 2 - 1.5 * t.org + (pv.down ? 6 : 0), 0, 100);
     if (pv.down) { addEffect('hb', 4, 90); L.E = Math.min(emax(), L.E + 30); }
@@ -445,7 +458,7 @@ function growUp() {
     L.mess = 20;
     unlockTab('home');
     unlockTab('listings');
-    log('Moved out.', '');
+    log('first night in the new place', '');
   }
   return true;
 }
@@ -453,7 +466,7 @@ function growUp() {
 function lifeSummary(cause) {
   const L = G.life;
   return {
-    cause, age: Math.floor(L.age), earned: L.earnedLife, tax: L.taxLife,
+    cause, age: Math.floor(L.age), ageWord: ageWord(L.age), earned: L.earnedLife, tax: L.taxLife,
     avgC: L.Cdays ? L.Csum / L.Cdays : L.C, S0: L.Sstart, S1: G.society.S,
     job: L.job ? JOBS[L.job.id].n : null,
   };
@@ -472,14 +485,14 @@ function beginAgain() { // voluntary rebirth
   return true;
 }
 // Called after the summary is acknowledged and new traits are chosen.
-function reborn(traits) {
+function reborn(primary) {
   const sum = G.life.dead;
   const lives = G.lives.concat([sum]);
   const meta = {
-    prevTraits: { ...G.traits }, society: G.society, lives,
+    prevTraits: { ...G.traits }, prevPrimary: G.primary, society: G.society, lives,
     legacy: G.legacy + legacyGain(sum), seen: G.seen,
   };
-  newGame(traits, meta);
+  newGame(primary, meta);
 }
 
 // ---------- events, offers, decisions ----------
@@ -487,54 +500,54 @@ const lowS = () => 1.5 - G.society.S / 100;   // bad-event weight
 const highS = () => 0.5 + G.society.S / 100;  // good-event weight
 
 const EVENTS = [
-  { t: 'Stubbed your toe.', w: 0.06, fx: L => { L.H -= 1; } },
-  { t: 'Found a quarter.', w: 0.04, st: ['child', 'teen'], fx: L => { L.money += 0.25; } },
-  { t: 'Found $20 in a coat pocket.', w: 0.02, st: ['adult'], fx: L => { L.money += 20; } },
-  { t: 'Nice weather.', w: 0.05, good: 1, fx: L => { L.H += 1.5; } },
-  { t: 'Rained all day.', w: 0.04, fx: L => { L.H -= 0.8; } },
-  { t: 'Burnt the toast.', w: 0.03, st: ['adult'], fx: L => { L.H -= 0.5; } },
-  { t: 'Song stuck in your head.', w: 0.03, fx: () => {} },
-  { t: 'Scraped your knee.', w: 0.02, st: ['child', 'teen'], fx: L => { L.H -= 2; L.Hp -= 1; } },
-  { t: 'Caught a cold.', w: 0.012, bad: 1, fx: L => { addEffect('emax', -25, 8); L.H -= 2; } },
-  { t: 'Slept great.', w: 0.015, good: 1, fx: L => { L.E = Math.min(emax(), L.E + 25); } },
-  { t: 'Friend called.', w: 0.012, good: 1, fx: L => { L.H += 2 + effTraits().soc; } },
-  { t: 'Car broke down.', w: 0.004, bad: 1, st: ['adult'], fx: L => { spend(300 * priceMult(), 'bills'); L.E -= 5; L.H -= 3; } },
-  { t: 'Got a bonus.', w: 0.004, good: 1, job: 1, fx: L => { earn(shiftPay(L.job.id) * 3, true); L.H += 3; } },
-  { t: 'Cracked your phone.', w: 0.004, item: 'phone', fx: L => { spend(120 * priceMult(), 'bills'); L.H -= 2; } },
-  { t: 'Bike got stolen.', w: 0.003, bad: 1, item: 'bike', scale: 'low', fx: L => { delete L.items.bike; L.H -= 4; } },
-  { t: 'Car got broken into.', w: 0.004, bad: 1, st: ['adult'], scale: 'low', fx: L => { spend(250 * priceMult(), 'bills'); L.H -= 3; } },
-  { t: 'Block party on your street.', w: 0.005, good: 1, scale: 'high', fx: L => { L.H += 3 + effTraits().soc; } },
-  { t: 'Broke your arm.', w: 0.0008, bad: 1, fx: L => {
+  { t: 'ow. stubbed my toe on the table leg again', w: 0.06, fx: L => { L.H -= 1; } },
+  { t: 'found a quarter on the sidewalk!', w: 0.04, st: ['child', 'teen'], fx: L => { L.money += 0.25; } },
+  { t: 'twenty bucks in an old coat pocket, nice', w: 0.02, st: ['adult'], fx: L => { L.money += 20; } },
+  { t: 'really nice out today', w: 0.05, good: 1, fx: L => { L.H += 1.5; } },
+  { t: 'rained all day. didn\'t do much', w: 0.04, fx: L => { L.H -= 0.8; } },
+  { t: 'burnt the toast, ate it anyway', w: 0.03, st: ['adult'], fx: L => { L.H -= 0.5; } },
+  { t: 'had the same song stuck in my head all day', w: 0.03, fx: () => {} },
+  { t: 'scraped my knee pretty good, it\'s fine', w: 0.02, st: ['child', 'teen'], fx: L => { L.H -= 2; L.Hp -= 1; } },
+  { t: 'caught a cold, everything feels heavy', w: 0.012, bad: 1, fx: L => { addEffect('emax', -25, 8); L.H -= 2; } },
+  { t: 'slept like a rock', w: 0.015, good: 1, fx: L => { L.E = Math.min(emax(), L.E + 25); } },
+  { t: 'an old friend called out of nowhere', w: 0.012, good: 1, fx: L => { L.H += 2 + effTraits().soc; } },
+  { t: 'car broke down on the way in. −$300', w: 0.004, bad: 1, st: ['adult'], fx: L => { spend(300 * priceMult(), 'bills'); L.E -= 5; L.H -= 3; } },
+  { t: 'got a bonus?? didn\'t see that coming', w: 0.004, good: 1, job: 1, fx: L => { earn(shiftPay(L.job.id) * 3, true); L.H += 3; } },
+  { t: 'dropped my phone. screen\'s cracked', w: 0.004, item: 'phone', fx: L => { spend(120 * priceMult(), 'bills'); L.H -= 2; } },
+  { t: 'somebody took my bike right off the rack', w: 0.003, bad: 1, item: 'bike', scale: 'low', fx: L => { delete L.items.bike; L.H -= 4; } },
+  { t: 'somebody broke into the car, took the stereo', w: 0.004, bad: 1, st: ['adult'], scale: 'low', fx: L => { spend(250 * priceMult(), 'bills'); L.H -= 3; } },
+  { t: 'block party on the street tonight', w: 0.005, good: 1, scale: 'high', fx: L => { L.H += 3 + effTraits().soc; } },
+  { t: 'broke my arm. this is going to be a while', w: 0.0008, bad: 1, fx: L => {
     L.Hp -= 20; L.E -= 30; L.H -= 6; addEffect('emax', -20, 20);
     if (L.stage === 'adult') spend(900 * priceMult() * (G.society.S > 60 ? 0.5 : 1), 'bills');
   } },
-  { t: 'Inherited $2,000 from a great-aunt.', w: 0.0004, good: 1, st: ['adult'], fx: L => { L.money += 2000; } },
+  { t: 'great-aunt Edna left me $2,000. I barely knew her', w: 0.0004, good: 1, st: ['adult'], fx: L => { L.money += 2000; } },
 ];
 
 const DECISIONS = {
-  cat: { st: ['child', 'teen'], w: 0.004, once: 1, t: 'A stray cat followed you home.',
+  cat: { st: ['child', 'teen'], w: 0.004, once: 1, t: 'a stray cat followed me home',
     opts: [{ l: 'Keep it', fx: L => { L.flags.cat = true; L.H += 4; } }, { l: 'Find it a home', fx: L => { L.H -= 1; } }] },
-  party: { st: ['teen'], w: 0.006, t: 'Party this weekend.',
+  party: { st: ['teen'], w: 0.006, t: 'there\'s a party this weekend',
     opts: [{ l: 'Go', fx: L => { L.E -= 20; L.H += 3 + 2 * effTraits().soc; L.C += 1; } }, { l: 'Stay home', fx: L => { L.H -= effTraits().soc; L.E = Math.min(emax(), L.E + 10); } }] },
-  lend: { st: ['adult'], w: 0.002, minMoney: 400, t: 'A friend asks to borrow $200.',
-    opts: [{ l: 'Lend', fx: L => { spend(200); L.H += 1; L.pending.push({ day: L.day + 20, k: 'repay' }); } }, { l: 'Refuse', fx: L => { L.H -= 1 + Math.max(0, effTraits().soc); } }] },
-  overtime: { st: ['adult'], w: 0.003, job: 1, t: 'Boss offers a double shift.',
+  lend: { st: ['adult'], w: 0.002, minMoney: 400, t: 'Jess wants to borrow $200, says it\'s just till Friday',
+    opts: [{ l: 'Lend', fx: L => { spend(200); L.H += 1; L.pending.push({ day: L.day + 20, k: 'repay' }); } }, { l: 'Say no', fx: L => { L.H -= 1 + Math.max(0, effTraits().soc); } }] },
+  overtime: { st: ['adult'], w: 0.003, job: 1, t: 'boss wants me on a double',
     opts: [{ l: 'Take it', fx: L => { earn(shiftPay(L.job.id) * 2, true); L.E -= 35; L.H -= 2; } }, { l: 'Pass', fx: () => {} }] },
 };
 const NOTICES = { // forced, one button
-  layoff: { t: 'Laid off.', l: 'OK', fx: L => { quitJob(); L.H -= 6; } },
-  fired: { t: 'Let go for missing shifts.', l: 'OK', fx: L => { quitJob(); L.H -= 5; } },
-  evicted: { t: 'Evicted.', l: 'Move back home', fx: L => { L.home = 'parents'; L.H -= 8; L.C -= 4; L.cleaner = null; } },
-  caught: { t: 'Caught pickpocketing.', l: 'Pay the fine', fx: L => { spend(800 * priceMult(), 'bills'); quitJob(); L.H -= 6; } },
-  burnout: { t: 'Burned out.', l: 'Rest', fx: L => { addEffect('burnout', 1, 3); L.H -= 4; } },
+  layoff: { t: 'laid off. they said it\'s not personal', l: 'OK', fx: L => { quitJob(); L.H -= 6; } },
+  fired: { t: 'they let me go. too many missed shifts', l: 'OK', fx: L => { quitJob(); L.H -= 5; } },
+  evicted: { t: 'evicted. back to mom and dad\'s', l: 'Pack up', fx: L => { L.home = 'parents'; L.H -= 8; L.C -= 4; L.cleaner = null; } },
+  caught: { t: 'got caught. there\'s a fine', l: 'Pay it', fx: L => { spend(800 * priceMult(), 'bills'); quitJob(); L.H -= 6; } },
+  burnout: { t: 'burned out. can\'t do anything right now', l: 'Rest', fx: L => { addEffect('burnout', 1, 3); L.H -= 4; } },
 };
 
 const OFFERS = {
-  papers: { st: ['teen'], w: 0.05, flag: 'papers', t: 'Paper route open.', fx: '+$4/run', take: L => { L.flags.papers = true; } },
-  dogwalk: { st: ['teen', 'adult'], w: 0.02, flag: 'dogwalk', t: 'Neighbor needs a dog walker.', fx: '+$5/walk', take: L => { L.flags.dogwalk = true; } },
-  garage: { st: ['teen'], w: 0.012, t: 'Clean out a garage.', fx: '+$40, −⚡⚡⚡', take: L => { if (L.E < 25) return false; L.E -= 25; earn(40 * incomeMult(), false); } },
-  gig: { st: ['adult'], w: 0.012, skill: ['music', 5], t: 'Band needs a keyboardist tonight.', fx: '+$150, +☺', take: L => { if (L.E < 20) return false; L.E -= 20; earn(150 * wageMult(), true); L.H += 3; } },
-  cleaner: { st: ['adult'], w: 0.012, t: 'Cleaner available.', fx: '~$60/visit', cond: L => L.home !== 'parents' && !L.cleaner, take: () => hireCleaner() },
+  papers: { st: ['teen'], w: 0.05, flag: 'papers', t: 'paper route\'s open', fx: '+$4/run', take: L => { L.flags.papers = true; } },
+  dogwalk: { st: ['teen', 'adult'], w: 0.02, flag: 'dogwalk', t: 'neighbor needs someone to walk their dog', fx: '+$5/walk', take: L => { L.flags.dogwalk = true; } },
+  garage: { st: ['teen'], w: 0.012, t: 'Mr. Hale wants his garage cleaned out', fx: '+$40, −⚡⚡⚡', take: L => { if (L.E < 25) return false; L.E -= 25; earn(40 * incomeMult(), false); } },
+  gig: { st: ['adult'], w: 0.012, skill: ['music', 5], t: 'a band needs a keyboard player tonight', fx: '+$150, +☺', take: L => { if (L.E < 20) return false; L.E -= 20; earn(150 * wageMult(), true); L.H += 3; } },
+  cleaner: { st: ['adult'], w: 0.012, t: 'a cleaner left a flyer in the door', fx: '~$60/visit', cond: L => L.home !== 'parents' && !L.cleaner, take: () => hireCleaner() },
   joboffer: { st: ['adult'], w: 0.008, t: 'Job offer.', cond: L => !!bestOffer(), take: (L, o) => applyJob(o.job) },
 };
 function bestOffer() {
@@ -661,6 +674,7 @@ function newDay() {
   if (L.day % MONTH === 0) {
     const r = rent();
     if (r) spend(r, 'rent');
+    if (livingCost()) spend(livingCost(), 'bills');
     if (L.items.gym) spend(ITEMS.gym.price * priceMult(), 'bills');
     if (L.money < 0) L.money *= 1.015;
     L.pay.last = L.pay.cur; L.pay.cur = blankStub();
@@ -686,7 +700,7 @@ function newDay() {
   const c = L.cleaner;
   if (c) {
     c.s = clamp(c.s + (c.pay / c.ask - 1) * 0.05 - (c.f === 'd' ? 0.01 : 0), 0, 1);
-    if (c.s < 0.25 && RNG() < 0.06) { L.cleaner = null; L.H -= 3; log(c.name + ' quit.', 'bad'); }
+    if (c.s < 0.25 && RNG() < 0.06) { L.cleaner = null; L.H -= 3; log(c.name + ' quit. didn\'t even say why', 'bad'); }
   }
   // saturation recovers between runs
   for (const k in L.sat) { L.sat[k] *= 0.97; if (L.sat[k] < 0.01) delete L.sat[k]; }
@@ -696,13 +710,14 @@ function newDay() {
   // delayed outcomes
   for (const p of L.pending.filter(p => p.day <= L.day)) {
     if (p.k === 'repay') {
-      if (RNG() < 0.65) { L.money += 200; L.H += 2; log('Friend paid you back.', 'good'); }
-      else { L.H -= 2; log('The $200 isn\'t coming back.', 'bad'); }
+      if (RNG() < 0.65) { L.money += 200; L.H += 2; log('Jess paid me back', 'good'); }
+      else { L.H -= 2; log('still no $200 from Jess. probably not happening', 'bad'); }
     }
   }
   L.pending = L.pending.filter(p => p.day > L.day);
-  // offers expire
+  // offers expire, unused routines fade
   L.offers = L.offers.filter(o => o.exp > L.day);
+  fadeRoutines();
   // society settles toward its own baseline
   soc.S = clamp(soc.S + (50 - soc.S) * 0.0008, 0, 100);
   rollEvents();
@@ -712,6 +727,25 @@ function newDay() {
 
 // ---------- routines ----------
 function freqOf(k) { return FREQS.find(f => f.k === k).f; }
+function setFreq(k, f) {
+  const r = G.life.routines[k];
+  if (!r) return;
+  r.f = f;
+  if (f === 'off') r.off = G.life.day; else delete r.off;
+}
+// Left off long enough, a routine is just something you used to do.
+function fadeRoutines() {
+  const L = G.life;
+  for (const k in L.routines) {
+    const r = L.routines[k];
+    if (r.f !== 'off') continue;
+    if (r.off === undefined) r.off = L.day;
+    if (L.day - r.off >= FADE_DAYS) {
+      delete L.routines[k];
+      if (L.counts[k] !== undefined) L.counts[k] = Math.min(L.counts[k], 5);
+    }
+  }
+}
 function runRoutines(dtDays) {
   const L = G.life;
   if (burnedOut()) return;
@@ -789,7 +823,7 @@ function load() {
     const s = localStorage.getItem(SAVE_KEY);
     if (!s) return null;
     const g = JSON.parse(s);
-    if (!g || g.v !== 1) return null;
+    if (!g || g.v !== 2) return null;
     G = g;
     return G;
   } catch (e) { return null; }

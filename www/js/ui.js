@@ -120,7 +120,9 @@ function updateHeader() {
   $('#mFace').innerHTML = faceSVG();
   $('#mEnergy').innerHTML = batterySVG();
   $('#mHealth').innerHTML = heartSVG();
-  $('#age').textContent = 'Age ' + Math.floor(L.age);
+  $('#age').textContent = ageWord(L.age);
+  const band = L.age < 13 ? 'kid' : L.age < 18 ? 'teen' : L.age < 30 ? 'young' : L.age < 45 ? 'adult' : L.age < 65 ? 'mid' : 'old';
+  if (document.body.dataset.band !== band) { document.body.dataset.band = band; streetKey = ''; }
   renderStreet();
 }
 
@@ -156,7 +158,7 @@ function renderLife() {
   });
   if (transitionReady()) {
     const p = transitionPreview();
-    h += `<div class="card trans"><div class="row"><div><div class="ttl">${p.label}</div><div class="fxl">Age ${p.age} · ×${p.mult.toFixed(2)} income</div></div>
+    h += `<div class="card trans"><div class="row"><div><div class="ttl">${p.label}</div><div class="fxl">${ageWord(p.age)} · ×${p.mult.toFixed(2)} income</div></div>
       <div class="right"><button class="btn go" data-a="grow">${p.label}</button></div></div></div>`;
   }
   if (L.job) {
@@ -193,7 +195,7 @@ function renderRoutines() {
       const c = actionCost(k);
       line = `<span class="pay" data-t="ap:${k}"></span>${c > 0 ? ' <span class="cost">−' + fmtP(c) + '</span>' : ''} ${bolts(actionEnergy(k))}`;
     }
-    h += `<div class="card"><div class="row"><div class="ttl">${routineName(k)}<span data-dot="${k}"></span></div><div class="right fl">${line}</div></div>
+    h += `<div class="card" data-fade="${k}"><div class="row"><div class="ttl">${routineName(k)}<span data-dot="${k}"></span></div><div class="right fl">${line}</div></div>
       <div class="seg">${FREQS.map(f => `<button class="${r.f === f.k ? 'on' : ''}" data-a="freq" data-k="${k}" data-f="${f.k}">${f.l}</button>`).join('')}</div>
       <div class="bar"><i data-w="rp:${k}"></i></div></div>`;
   }
@@ -324,6 +326,11 @@ function applyBinds() {
     const bad = last && last !== 'ok';
     e.className = bad ? 'dot' : '';
   });
+  view.querySelectorAll('[data-fade]').forEach(e => {
+    const r = L.routines[e.dataset.fade];
+    const o = r && r.f === 'off' && r.off !== undefined ? 1 - 0.6 * clamp((L.day - r.off) / FADE_DAYS, 0, 1) : 1;
+    e.style.opacity = o.toFixed(2);
+  });
   const lg = view.querySelector('[data-h="log"]');
   if (lg) {
     const html = L.log.slice(0, 6).map(l => `<div class="${l.k}">${l.t}</div>`).join('');
@@ -350,27 +357,27 @@ function floatText(el, t) {
 function shake(el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); buzz(25); }
 
 // ---------- modals ----------
-function showModal(html) { modalEl.innerHTML = `<div class="box">${html}</div>`; modalEl.classList.remove('hidden'); }
+function showModal(html, same) {
+  const box = modalEl.querySelector('.box');
+  if (same && box && !modalEl.classList.contains('hidden')) { box.innerHTML = html; return; }
+  modalEl.innerHTML = `<div class="box">${html}</div>`; modalEl.classList.remove('hidden');
+}
 function hideModal() { modalEl.classList.add('hidden'); modalEl.innerHTML = ''; modalKey = ''; }
 
 function traitPickerHTML() {
-  const p = picker, prev = G && G.life.dead ? G.traits : null;
+  const p = picker, prev = G && G.life.dead ? G.primary : null;
   const legacy = G && G.life.dead ? G.legacy + legacyGain(G.life.dead) : 1;
-  let h = `<div class="traits"><h1>What is life?</h1>${legacy > 1.001 ? `<div class="legacy">Legacy ×${legacy.toFixed(2)}</div>` : ''}`;
-  for (const ax of TRAIT_AXES) {
-    h += `<div class="axis"><div class="ends"><span>${ax.lo}</span><span>${ax.hi}</span></div><div class="dots">`;
-    for (let v = -2; v <= 2; v++) {
-      const cls = (p[ax.k] === v ? 'on ' : '') + (prev && prev[ax.k] === v ? 'ghost' : '');
-      h += `<button class="${cls}" data-m="trait" data-k="${ax.k}" data-v="${v}"><i></i></button>`;
-    }
-    h += '</div></div>';
+  let h = `<div class="traits"><h1>What is life?</h1>${legacy > 1.001 ? `<div class="legacy">Legacy ×${legacy.toFixed(2)}</div>` : ''}<div class="picks">`;
+  for (const t of PRIMARY) {
+    const cls = (p.primary === t.k ? 'on ' : '') + (prev === t.k ? 'ghost' : '');
+    h += `<button class="${cls}" data-m="trait" data-k="${t.k}">${t.n}</button>`;
   }
-  return h + `<div class="acts"><button class="btn go" data-m="begin">Begin</button></div></div>`;
+  return h + `</div><div class="acts"><button class="btn go ${p.primary ? '' : 'off'}" data-m="begin">Begin</button></div></div>`;
 }
 function summaryHTML(s) {
   const cCol = `hsl(${(270 - s.avgC / 100 * 225).toFixed(0)},45%,58%)`;
   const dS = s.S1 - s.S0;
-  return `<h2>Age ${s.age}</h2><div class="sub">${s.cause === 'choice' ? '' : 'Died'}${s.job ? (s.cause === 'choice' ? '' : ' · ') + s.job : ''}</div>
+  return `<h2>${s.ageWord || 'Age ' + s.age}</h2><div class="sub">${s.cause === 'choice' ? '' : 'Died'}${s.job ? (s.cause === 'choice' ? '' : ' · ') + s.job : ''}</div>
     <div class="stat"><span>Earned</span><span>${fmt$(s.earned)}</span></div>
     <div class="stat"><span>Taxes paid</span><span>${fmt$(s.tax)}</span></div>
     <div class="stat" style="border:0"><span>Contentment</span><span>${Math.round(s.avgC)}</span></div>
@@ -380,7 +387,7 @@ function summaryHTML(s) {
     <div class="acts"><button class="btn go" data-m="rebirth">Begin again</button></div>`;
 }
 function updateModal() {
-  if (picker) { const k = 'pick' + JSON.stringify(picker); if (k !== modalKey) { modalKey = k; showModal(traitPickerHTML()); } return; }
+  if (picker) { const k = 'pick' + JSON.stringify(picker); if (k !== modalKey) { const same = modalKey.startsWith('pick'); modalKey = k; showModal(traitPickerHTML(), same); } return; }
   if (!G) return;
   const L = G.life;
   if (L.dead) { const k = 'dead'; if (k !== modalKey) { modalKey = k; showModal(summaryHTML(L.dead)); } return; }
@@ -402,12 +409,13 @@ modalEl.addEventListener('click', e => {
   const b = e.target.closest('[data-m]');
   if (!b) return;
   const m = b.dataset.m;
-  if (m === 'trait') { picker[b.dataset.k] = +b.dataset.v; updateModal(); buzz(8); return; }
+  if (m === 'trait') { picker.primary = b.dataset.k; updateModal(); buzz(8); return; }
   if (m === 'begin') {
-    if (G && G.life.dead) reborn(picker); else newGame(picker);
+    if (!picker.primary) { buzz(25); return; }
+    if (G && G.life.dead) reborn(picker.primary); else newGame(picker.primary);
     picker = null; tab = 'life'; lastHTML = ''; streetKey = ''; hideModal(); save(); refresh(); return;
   }
-  if (m === 'rebirth') { picker = { ...G.traits }; modalKey = ''; updateModal(); return; }
+  if (m === 'rebirth') { picker = { primary: null }; modalKey = ''; updateModal(); return; }
   if (m === 'decide') { resolveDecision(+b.dataset.i); hideModal(); refresh(); save(); return; }
   if (m === 'ok') { const fn = confirmBox.fn; confirmBox = null; hideModal(); fn(); refresh(); save(); return; }
   if (m === 'cancel') { confirmBox = null; hideModal(); return; }
@@ -433,10 +441,10 @@ view.addEventListener('click', e => {
     }
     case 'take': if (takeOffer(+b.dataset.i) === false) shake(b); break;
     case 'pass': passOffer(+b.dataset.i); break;
-    case 'grow': { const p = transitionPreview(); confirm('grow', p.label, `Age ${p.age} · ×${p.mult.toFixed(2)} income`, p.label, () => growUp()); break; }
+    case 'grow': { const p = transitionPreview(); confirm('grow', p.label, `${ageWord(p.age)} · ×${p.mult.toFixed(2)} income`, p.label, () => growUp()); break; }
     case 'quit': confirm('quit', 'Quit?', JOBS[L.job.id].n, 'Quit', () => quitJob(), 'Stay'); break;
     case 'findwork': tab = 'listings'; filter = 'jobs'; lastHTML = ''; break;
-    case 'freq': L.routines[b.dataset.k].f = b.dataset.f; buzz(6); break;
+    case 'freq': setFreq(b.dataset.k, b.dataset.f); buzz(6); break;
     case 'days': setJobDays(L.job.days + +b.dataset.d); buzz(6); break;
     case 'filter': filter = b.dataset.f; break;
     case 'buy': if (!buyItem(id)) shake(b); else buzz(10); break;
@@ -444,7 +452,7 @@ view.addEventListener('click', e => {
     case 'apply': {
       if (L.job) {
         const p = jobChangePreview(id), J = JOBS[id];
-        confirm('apply' + id, J.n, `Age ${Math.floor(L.age + p.age)} · ×${p.mult.toFixed(2)} income`, 'Apply', () => { applyJob(id); tab = 'life'; }, 'Cancel');
+        confirm('apply' + id, J.n, `×${p.mult.toFixed(2)} pay`, 'Apply', () => { applyJob(id); tab = 'life'; }, 'Cancel');
       } else { applyJob(id); tab = 'life'; buzz(10); }
       break;
     }
@@ -455,11 +463,11 @@ view.addEventListener('click', e => {
     case 'fire': fireCleaner(); break;
     case 'again': {
       const s = lifeSummary('choice');
-      confirm('again', 'Begin again?', `Age ${s.age} · ${fmt$(s.earned)} earned`, 'Begin again', () => beginAgain(), 'Not yet');
+      confirm('again', 'Begin again?', `${s.ageWord} · ${fmt$(s.earned)} earned`, 'Begin again', () => beginAgain(), 'Not yet');
       break;
     }
     case 'settings':
-      confirmBox = { key: 'settings', fn: () => {}, html: `<h2>Settings</h2><div class="sub">What Is Life · v0.1</div><div class="acts"><button class="btn" data-m="cancel">Close</button><button class="btn" data-m="reset1" style="color:var(--bad)">Reset everything</button></div>` };
+      confirmBox = { key: 'settings', fn: () => {}, html: `<h2>Settings</h2><div class="sub">What Is Life · v0.2</div><div class="acts"><button class="btn" data-m="cancel">Close</button><button class="btn" data-m="reset1" style="color:var(--bad)">Reset everything</button></div>` };
       updateModal();
       break;
   }
@@ -468,7 +476,7 @@ view.addEventListener('click', e => {
 modalEl.addEventListener('click', e => {
   const b = e.target.closest('[data-m="reset1"]');
   if (!b) return;
-  confirm('reset2', 'Reset everything?', 'Lives, society, all of it.', 'Reset', () => { hardReset(); picker = { soc: 0, org: 0, cre: 0 }; }, 'Cancel');
+  confirm('reset2', 'Reset everything?', 'Lives, society, all of it.', 'Reset', () => { hardReset(); picker = { primary: null }; }, 'Cancel');
 });
 
 // ---------- loop ----------
@@ -497,7 +505,7 @@ function loop() {
 }
 
 function start() {
-  if (!load()) picker = { soc: 0, org: 0, cre: 0 };
+  if (!load()) picker = { primary: null };
   else if (G.savedAt) {
     const away = (Date.now() - G.savedAt) / 1000;
     if (away > 3) {

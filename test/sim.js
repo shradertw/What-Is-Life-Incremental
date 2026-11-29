@@ -8,10 +8,10 @@ vm.createContext(ctx);
 for (const f of ['data.js', 'game.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../www/js', f), 'utf8'), ctx, { filename: f });
 
 const mins = +(process.argv[2] || 120);
-const tr = (process.argv[3] || '0,0,0').split(',').map(Number);
+const prim = process.argv[3] || 'outgoing';
 let seed = +(process.argv[4] || 1);
 vm.runInContext(`RNG = (function(){ let s=${seed}; return function(){ s=(s*1103515245+12345)%2147483648; return s/2147483648; }; })();`, ctx);
-vm.runInContext(`newGame({soc:${tr[0]},org:${tr[1]},cre:${tr[2]}})`, ctx);
+vm.runInContext(`newGame('${prim}')`, ctx);
 
 const run = code => vm.runInContext(code, ctx);
 const fmt = n => (n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n.toFixed(0));
@@ -31,7 +31,7 @@ for (let s = 0; s < mins * 60; s++) {
       if(best) doAction(best,false);
     }
     for (const id of Object.keys(ITEMS)) if (itemVisible(id) && !ITEMS[id].repeat && L.money > itemPrice(id)*2) buyItem(id);
-    for (const k in L.routines) if (L.routines[k].f==='off') L.routines[k].f = ACTIONS[k]&&ACTIONS[k].mess? 'w3':'w';
+    
     if (L.stage==='adult'){
       if(!L.routines['class:coding'] && L.money>600) enroll('coding');
       if(L.routines['class:coding']) L.routines['class:coding'].f='w3';
@@ -45,9 +45,9 @@ for (let s = 0; s < mins * 60; s++) {
     if (transitionReady()) growUp();
   })()`);
   run('tick(1)');
-  const st = run('({stage:G.life.stage, job:G.life.job&&G.life.job.id, money:G.life.money, E:G.life.E, H:G.life.H, Hp:G.life.Hp, C:G.life.C, age:G.life.age, S:G.society.S, day:G.life.day, mess:G.life.mess, dead:G.life.dead, cm:G.life.careerMult, tax:G.life.taxLife})');
+  const st = run('({stage:G.life.stage, job:G.life.job&&G.life.job.id, money:G.life.money, E:G.life.E, H:G.life.H, Hp:G.life.Hp, C:G.life.C, age:G.life.age, S:G.society.S, day:G.life.day, mess:G.life.mess, dead:G.life.dead, cm:G.life.careerMult, jc:G.life.jobCareer, pay:G.life.job?shiftPay(G.life.job.id)/8:0, tax:G.life.taxLife})');
   if (st.stage !== lastStage) { out.push(`${stamp(s)} -> ${st.stage} money=${fmt(st.money)} carry=${st.cm.toFixed(2)}`); lastStage = st.stage; }
-  if (st.job !== lastJob) { out.push(`${stamp(s)} job ${st.job} age=${st.age} money=${fmt(st.money)}`); lastJob = st.job; }
+  if (st.job !== lastJob) { out.push(`${stamp(s)} job ${st.job} age=${st.age} money=${fmt(st.money)} wage=${st.pay.toFixed(2)}`); lastJob = st.job; }
   if (s % 300 === 0) out.push(`${stamp(s)} $${fmt(st.money)} E=${st.E.toFixed(0)} H=${st.H.toFixed(0)} Hp=${st.Hp.toFixed(0)} C=${st.C.toFixed(0)} S=${st.S.toFixed(1)} mess=${st.mess.toFixed(0)} age=${st.age} tax=${fmt(st.tax)}`);
   if (st.dead) { out.push(`${stamp(s)} DEAD ${JSON.stringify(st.dead)}`); break; }
 }
