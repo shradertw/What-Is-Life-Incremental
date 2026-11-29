@@ -629,15 +629,39 @@ A headless script plays thousands of lives with scripted strategies across trait
 
 ### MVP slice
 
-- Stages: Child, Teen, Young adult
-- Meters: Energy, Happiness, Health
-- Stagnation and carryover
-- Transitions: growing up, job change (up and down), death
-- Taxes from adulthood with the Taxes Paid meter, hidden and hinted stages only
-- Traits: 3 axes
-- Upgrades: roughly 30
+The first playable build: childhood through young adulthood, one full life, and one rebirth.
 
-The slice tests the two central questions early: whether balancing meters against income is engaging moment to moment, and whether hitting a plateau makes a transition feel like a decision.
+**In**
+
+- Stages: Child, Teen, Young adult
+- Presentation: tabs unfold by stage (main screen, Routines, Classifieds, Household on moving out)
+- Meters: Energy, Happiness, Health, shown only as fuzzy cues (smiley face, tiredness); one visibility upgrade each (planner, journal, health provider)
+- Contentment: tracked and hidden; color tint as the only cue
+- Routines: chores and job with on/off and frequency; fixed Energy cost per run; neglected chores build mess; manual override
+- Frequency saturation on enjoyed activities
+- Classifieds: jobs, a few classes (music, trade) building hidden skills that unlock job listings, a few services; permanent and society-dependent listings
+- Household: home state and one hire (maid) with random quality and asking price
+- Choices: offers that wait, plus one time-stopping decision type
+- Stagnation, carryover, Health decline
+- Transitions: growing up, job change (up and down), death
+- Rebirth: society carries over, traits partly carry over; hard reset
+- Taxes from adulthood with the Taxes Paid meter and one society wellbeing meter; hidden and hinted stages only
+- Forced events: trivial to major
+- Traits: 3 axes
+
+**Deferred**
+
+- Adult, Midlife and Retirement stages
+- Marriage, children, family routines and family events
+- Management tab and staff productivity
+- Career screen
+- Accountant, politics and editing society laws
+- Multiple society meters and their downsides
+- Catastrophic events
+- Contentment reveal through a therapist
+- Stocks and investments
+
+The slice tests three questions early: whether balancing meters against income is engaging moment to moment, whether hitting a plateau makes a transition feel like a decision, and whether fuzzy meters and routines keep the game reading as a plain incremental.
 
 ## Open questions
 
